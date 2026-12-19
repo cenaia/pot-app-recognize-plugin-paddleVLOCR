@@ -5,7 +5,13 @@
   "display": "PaddleOCR-VL-1.8",
   "homepage": "https://aistudio.baidu.com/paddleocr",
   "needs": [
-    { "key": "accessToken", "display": "Access Token", "type": "input" }
+    { "key": "accessToken", "display": "Access Token", "type": "input" },
+    {
+      "key": "formulaFormat",
+      "display": "公式格式",
+      "type": "select",
+      "options": { "compact": "紧凑", "original": "保留原文" }
+    }
   ],
   "language": {
     "auto": "auto",

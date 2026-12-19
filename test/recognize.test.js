@@ -14,7 +14,7 @@ const record = (...texts) => JSON.stringify({
 });
 
 // 加载 Pot 的脚本入口，用虚拟时钟和预设响应测试，不访问真实服务。
-function plugin(responses, token = ' test-token ') {
+function plugin(responses, token = ' test-token ', settings = {}) {
     const calls = [];
     let now = 0;
     const recognize = runInNewContext(script + ' recognize', {
@@ -36,7 +36,7 @@ function plugin(responses, token = ' test-token ') {
             return { ok: true, status: 200, data };
         },
     };
-    const config = { [info.needs[0].key]: token };
+    const config = { [info.needs[0].key]: token, ...settings };
     return {
         calls,
         run: () => recognize('iVBORw==', info.language.auto, { config, utils: { http } }),
@@ -45,7 +45,7 @@ function plugin(responses, token = ' test-token ') {
 
 test('Pot 配置提供 Access Token 输入框，未配置时不上传截图', async () => {
     assert.equal(info.plugin_type, 'recognize');
-    assert.deepEqual(info.needs, [{ key: 'accessToken', display: 'Access Token', type: 'input' }]);
+    assert.deepEqual(info.needs[0], { key: 'accessToken', display: 'Access Token', type: 'input' });
     const { run, calls } = plugin([], '  ');
     await assert.rejects(run(), /Access Token/);
     assert.equal(calls.length, 0);
@@ -108,3 +108,50 @@ for (const [name, responses, expected] of [
 ]) {
     test(name, () => assert.rejects(plugin(responses).run(), expected));
 }
+
+function recognizeText(text, formulaFormat) {
+    return plugin([submitted, done, record(text)], undefined, { formulaFormat }).run();
+}
+
+test('旧配置默认紧凑，选原文时保留公式空格', async () => {
+    const format = info.needs.find(item => item.key === 'formulaFormat');
+    assert.equal(format.type, 'select');
+    assert.equal(Object.keys(format.options)[0], 'compact');
+    const input = '正文  不变，$ a + b = c $，下一行\n$$ x ^ { 2 } + y $$';
+    assert.equal(await recognizeText(input), '正文  不变，$a+b=c$，下一行\n$$x^{2}+y$$');
+    assert.equal(await recognizeText(input, 'original'), input);
+});
+
+test('保留命令与字母的分隔、嵌套文本、显式空格和换行', async () => {
+    const input = String.raw`\( \sin x + \alpha  y = \text{for {all} x} \)
+\[ \begin{aligned} x & = 1 \\ y & = \operatorname{arg max} z \ \end{aligned} \]`;
+    const expected = String.raw`\(\sin x+\alpha y=\text{for {all} x}\)
+\[\begin{aligned}x&=1\\y&=\operatorname{arg max}z\ \end{aligned}\]`;
+    assert.equal(await recognizeText(input), expected);
+});
+
+test('不改写代码、金额和转义的美元符号', async () => {
+    const prefix = '`$ x + y $`\n```latex\n$$ a + b $$\n```\n价格 $5 和 $10，另收 \\$20。';
+    assert.equal(await recognizeText(prefix + ' $ x + z $'), prefix + ' $x+z$');
+});
+
+test('只去普通空格，保留微分、细空格、换行和对齐命令', async () => {
+    const input = String.raw`$$ \begin{aligned}
+  F ( x ) & = \int _ {0} ^ {x} t \, \mathrm{d} t \\
+  & = \frac { x ^ {2} } { 2 } \quad \text{for all } x
+\end{aligned} $$`;
+    const expected = String.raw`$$\begin{aligned}
+F(x)&=\int_{0}^{x}t\,\mathrm{d}t\\
+&=\frac{x^{2}}{2}\quad\text{for all }x
+\end{aligned}$$`;
+    assert.equal(await recognizeText(input), expected);
+    assert.equal(await recognizeText(expected), expected);
+});
+
+test('保留注释、逐字文本和带星号的算子名', async () => {
+    const input = String.raw`$$ \operatorname*{arg max} x % keep  spaces
++ \verb|a b| + \, y $$`;
+    const expected = String.raw`$$\operatorname*{arg max}x% keep  spaces
++\verb|a b|+\,y$$`;
+    assert.equal(await recognizeText(input), expected);
+});

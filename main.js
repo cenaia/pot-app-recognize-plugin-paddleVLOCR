@@ -73,7 +73,7 @@ async function recognize(base64, lang, { config, utils }) {
                     method: 'GET',
                     responseType: ResponseType.Text,
                 });
-                return parseMarkdown(jsonl);
+                return parseMarkdown(jsonl, config.formulaFormat);
             }
             default:
                 throw new Error('PaddleOCR-VL 返回了未知的任务状态');
@@ -82,7 +82,7 @@ async function recognize(base64, lang, { config, utils }) {
     throw new Error('等待 PaddleOCR-VL 识别结果超时，请稍后重试');
 }
 
-function parseMarkdown(jsonl) {
+function parseMarkdown(jsonl, formulaFormat) {
     const pages = [];
     for (const line of jsonl.split('\n')) {
         if (!line.trim()) continue;
@@ -98,9 +98,47 @@ function parseMarkdown(jsonl) {
         }
         for (const page of results) {
             const text = page?.markdown?.text;
-            if (typeof text === 'string' && text.trim()) pages.push(text);
+            if (typeof text !== 'string' || !text.trim()) continue;
+            pages.push(formulaFormat === 'original' ? text : compactMarkdownMath(text));
         }
     }
     if (!pages.length) throw new Error('PaddleOCR-VL 未识别到文字');
     return pages.join('\n\n').trim();
+}
+
+// 一次匹配代码、公式与转义字符，防止把代码示例里的美元符号当成公式。
+function compactMarkdownMath(markdown) {
+    const spans = /(`+|~{3,})[\s\S]*?\1|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\\[^\n]|\$\$[\s\S]*?\$\$|\$(?:\\.|[^$\\\n])+\$/g;
+    return markdown.replace(spans, (span, code, offset) => {
+        if (code || span.length <= 2) return span;
+        const width = span.startsWith('$') && !span.startsWith('$$') ? 1 : 2;
+        // “$5 和 $10” 这样的价格不是行内公式。
+        if (width === 1 && /\d/.test(markdown[offset + span.length])) return span;
+        const body = span.slice(width, -width);
+        return span.slice(0, width) + compactLatex(body) + span.slice(-width);
+    });
+}
+
+function compactLatex(body) {
+    // 将控制词、转义符和注释作为整体处理，保留显式间距命令和原有换行。
+    const tokens = body.match(/\\verb\*?([^a-zA-Z\s]).*?\1|\\operatorname\*|\\[a-zA-Z]+|\\[\s\S]|%[^\r\n]*| +|[\s\S]/g) || [];
+    let result = '';
+    let textDepth = 0;
+    let previous = '';
+    for (const token of tokens) {
+        if (textDepth) {
+            if (token === '{') textDepth++;
+            if (token === '}') textDepth--;
+        } else {
+            if (token.startsWith(' ')) continue;
+            if (token === '{' && /^\\(?:text[a-zA-Z]*|mbox|hbox|operatorname\*?|url|tag|label|ref)$/.test(previous)) {
+                textDepth = 1;
+            }
+            // \sin x 若直接拼接会变成另一个命令 \sinx。
+            if (/^\\[a-zA-Z]+$/.test(previous) && /^[a-zA-Z]/.test(token)) result += ' ';
+        }
+        result += token;
+        previous = token;
+    }
+    return result;
 }
