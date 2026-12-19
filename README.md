@@ -1,71 +1,29 @@
-# Pot-App 文字识别插件模板仓库 (以 [OCR Space](https://ocr.space/) 为例)
+# PaddleOCR-VL-1.8 for Pot
 
-### 此仓库为模板仓库，编写插件时可以直接由此仓库创建插件仓库
+这个 [Pot](https://github.com/pot-app/pot-desktop) 文字识别插件使用百度飞桨 AI Studio 提供的 [PaddleOCR-VL 在线服务](https://aistudio.baidu.com/paddleocr)。截图识别完成后，Pot 会直接显示模型返回的 Markdown 文本。无需安装 Python 或在本机运行模型。
 
-## 插件编写指南
+## 安装与配置
 
-### 1. 插件仓库创建
+1. 打开 [PaddleOCR 服务页面](https://aistudio.baidu.com/paddleocr)，登录并获取 **Access Token**。
+2. 打开 [GitHub Actions 的 Build 页面](https://github.com/cenaia/pot-app-recognize-plugin-paddleVLOCR/actions/workflows/build.yml)，选择最近一次成功的构建。在 **Artifacts** 中下载并解压外层 ZIP，得到 `plugin.com.cenaia.paddleocr_vl.potext`。下载构建产物需要登录 GitHub。
+3. 在 Pot 中打开 **服务设置 → 文字识别 → 添加外部插件 → 安装外部插件**，选择这个 `.potext` 文件。保留文件名，无需再解压。
+4. 在外部插件列表中选择 **PaddleOCR-VL-1.8**，把令牌粘贴到 **Access Token** 输入框，点击 **保存**。只填写令牌本身，无需加 `Bearer` 前缀。
+5. 使用 Pot 的文字识别功能截图，选择 **PaddleOCR-VL-1.8**。如需默认用于截图翻译，将它拖到文字识别服务列表首位。
 
-- 以此仓库为模板创建一个新的仓库
-- 仓库名为 `pot-app-recognize-plugin-<插件名>`，例如 `pot-app-recognize-plugin-ocrspace`
+## 识别结果与隐私
 
-### 2. 插件信息配置
+- 插件会将截图上传至百度 AI Studio。请确认截图内容适合发送到云端，服务额度和使用条件以服务页面为准。
+- 识别语言由模型自动判断。插件提交任务后立即查询进度，等待期间每 5 秒查询一次，约 2 分钟后停止轮询。
+- 任务完成后，插件按顺序合并各页的 `markdown.text`，用空行分隔，保留标题、表格和公式等标记。要保留换行，请关闭 Pot 的自动删除换行功能。
+- 插件只在提交和查询任务时发送 Access Token。下载 JSONL 结果时不附带令牌，也不会另行下载或保存服务生成的图片。请勿在截图、日志或代码中分享令牌。
 
-编辑 `info.json` 文件，修改以下字段：
+## 本地测试与打包
 
-- `id`：插件唯一 id，必须以`[plugin]`开头，例如 `[plugin].com.pot-app.ocrspace`
-- `display`: 插件显示名称，例如 `OCR Space`
-- `homepage`: 插件主页，填写你的仓库地址即可，例如 `https://github.com/pot-app/pot-app-recognize-plugin-template`
-- `icon`: 插件图标，填写当前目录下的图标名称，例如 `icon.png`
-- `needs`: 插件依赖，一个数组，每个依赖为一个对象，包含以下字段：
-  - `key`: 依赖 key，对应该项依赖在配置文件中的名称，例如 `apikey`
-  - `display`: 依赖显示名称，对应用户显示的名称，例如 `API Key`
-  - `type`: 组件类型 `input` | `select`
-  - `options`: 选项列表(仅 select 组件需要)，例如 `{"engine_a":"Engina A","engine_b":"Engina B"}`
-- `language`: 插件支持的语言映射，将 pot 的语言代码和插件发送请求时的语言代码一一对应
+在仓库根目录使用 Node.js 运行离线测试，无需令牌。使用 `zip` 打包时，三个文件须位于压缩包根目录。
 
-### 3. 插件编写/编译
-
-编辑 `main.js` 实现 `recognize` 函数
-
-#### Input parameters
-
-```javascript
-// config: config map
-// detect: detected source language
-// setResult: function to set result text
-// utils: some tools
-//     http: tauri http module
-//     readBinaryFile: function
-//     readTextFile: function
-//     Database: tauri Database class
-//     CryptoJS: CryptoJS module
-//     cacheDir: cache dir path
-//     pluginDir: current plugin dir 
-//     osType: "Windows_NT" | "Darwin" | "Linux"
-async function recognize(base64, lang, options) {
-  const { config, utils } = options;
-  const { http, readBinaryFile, readTextFile, Database, CryptoJS, run, cacheDir, pluginDir, osType } = utils;
-  const { fetch, Body } = http;
-}
+```sh
+node --test
+zip -j plugin.com.cenaia.paddleocr_vl.potext info.json icon.png main.js
 ```
 
-#### Return value
-
-```javascript
-return "result";
-```
-
-### 4. 打包 pot 插件
-
-1. 将`main.js`文件和`info.json`以及图标文件压缩为 zip 文件。
-
-2. 将文件重命名为`<插件id>.potext`，例如`plugin.com.pot-app.ocrspace.potext`,即可得到 pot 需要的插件。
-
-## 自动编译打包
-
-本仓库配置了 Github Actions，可以实现推送后自动编译打包插件。
-
-每次将仓库推送到 GitHub 之后 actions 会自动运行，将打包好的插件上传到 artifact，在 actions 页面可以下载
-
-每次提交 Tag 之后，actions 会自动运行，将打包好的插件上传到 release，在 release 页面可以下载打包好的插件
+推送代码后，GitHub Actions 会运行测试并上传插件包。推送版本标签时，还会将插件包附加到对应的 [GitHub Release](https://github.com/cenaia/pot-app-recognize-plugin-paddleVLOCR/releases)。
